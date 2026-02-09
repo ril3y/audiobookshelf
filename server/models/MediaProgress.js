@@ -80,6 +80,21 @@ class MediaProgress extends Model {
         indexes: [
           {
             fields: ['updatedAt']
+          },
+          {
+            fields: ['userId']
+          },
+          {
+            fields: ['mediaItemId']
+          },
+          {
+            fields: ['userId', 'mediaItemId']
+          },
+          {
+            fields: ['userId', 'isFinished']
+          },
+          {
+            fields: ['finishedAt']
           }
         ]
       }
