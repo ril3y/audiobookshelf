@@ -124,6 +124,12 @@ export default {
           component: 'modals-item-tabs-schedule',
           mediaType: 'podcast',
           admin: true
+        },
+        {
+          id: 'plugins',
+          title: 'Plugins',
+          component: 'modals-item-tabs-plugins',
+          admin: true
         }
       ]
     },
@@ -148,6 +154,9 @@ export default {
     mediaMetadata() {
       return this.media.metadata || {}
     },
+    pluginsEnabled() {
+      return this.$store.state.pluginsEnabled
+    },
     availableTabs() {
       if (!this.userCanUpdate && !this.userCanDownload) return []
       return this.tabs.filter((tab) => {
@@ -156,10 +165,12 @@ export default {
 
         if (tab.id === 'tools' && this.isMissing) return false
         if (tab.id === 'chapters' && this.isEBookOnly) return false
+        if (tab.id === 'plugins' && !this.pluginsEnabled) return false
 
         if ((tab.id === 'tools' || tab.id === 'files') && this.userCanDownload) return true
         if (tab.id !== 'tools' && tab.id !== 'files' && this.userCanUpdate) return true
         if (tab.id === 'match' && this.userCanUpdate) return true
+        if (tab.id === 'plugins') return true
         return false
       })
     },

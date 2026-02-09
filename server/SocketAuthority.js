@@ -3,6 +3,7 @@ const Logger = require('./Logger')
 const Database = require('./Database')
 const TokenManager = require('./auth/TokenManager')
 const CoverSearchManager = require('./managers/CoverSearchManager')
+const PluginEventBus = require('./managers/PluginEventBus')
 
 /**
  * @typedef SocketClient
@@ -202,6 +203,7 @@ class SocketAuthority {
           } else {
             Logger.debug('[SocketAuthority] User Offline ' + _client.user.username)
             this.adminEmitter('user_offline', _client.user.toJSONForPublic(this.Server.playbackSessionManager.sessions))
+            PluginEventBus.emitIfEnabled('user.offline', { userId: _client.user.id, username: _client.user.username })
 
             const disconnectTime = Date.now() - _client.connected_at
             Logger.info(`[SocketAuthority] Socket ${socket.id} disconnected from client "${_client.user.username}" after ${disconnectTime}ms (Reason: ${reason})`)
@@ -290,6 +292,7 @@ class SocketAuthority {
 
     client.user = user
     this.adminEmitter('user_online', client.user.toJSONForPublic(this.Server.playbackSessionManager.sessions))
+    PluginEventBus.emitIfEnabled('user.online', { userId: user.id, username: user.username })
 
     // Update user lastSeen without firing sequelize bulk update hooks
     user.lastSeen = Date.now()
@@ -297,7 +300,8 @@ class SocketAuthority {
 
     const initialPayload = {
       userId: client.user.id,
-      username: client.user.username
+      username: client.user.username,
+      pluginsEnabled: !!global.AllowPlugins
     }
     if (user.isAdminOrUp) {
       initialPayload.usersOnline = this.getUsersOnline()

@@ -150,6 +150,9 @@ export default {
       if (payload.usersOnline) {
         this.$store.commit('users/setUsersOnline', payload.usersOnline)
       }
+      if (payload.pluginsEnabled !== undefined) {
+        this.$store.commit('setPluginsEnabled', !!payload.pluginsEnabled)
+      }
 
       this.isSocketAuthenticated = true
     },

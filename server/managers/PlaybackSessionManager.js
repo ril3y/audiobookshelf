@@ -11,6 +11,7 @@ const uaParserJs = require('../libs/uaParser')
 const requestIp = require('../libs/requestIp')
 
 const { PlayMethod } = require('../utils/constants')
+const PluginEventBus = require('./PluginEventBus')
 
 const PlaybackSession = require('../objects/PlaybackSession')
 const DeviceInfo = require('../objects/DeviceInfo')
@@ -359,6 +360,7 @@ class PlaybackSessionManager {
 
     this.sessions.push(newPlaybackSession)
     SocketAuthority.adminEmitter('user_stream_update', user.toJSONForPublic(this.sessions))
+    PluginEventBus.emitIfEnabled('session.started', { sessionId: newPlaybackSession.id, userId: user.id, libraryItemId: libraryItem.id, episodeId })
 
     return newPlaybackSession
   }
@@ -407,6 +409,7 @@ class PlaybackSessionManager {
       })
     }
     this.saveSession(session)
+    PluginEventBus.emitIfEnabled('session.synced', { sessionId: session.id, userId: user.id, libraryItemId: session.libraryItemId, currentTime: session.currentTime })
 
     return true
   }
@@ -427,6 +430,7 @@ class PlaybackSessionManager {
     Logger.debug(`[PlaybackSessionManager] closeSession "${session.id}"`)
     SocketAuthority.adminEmitter('user_stream_update', user.toJSONForPublic(this.sessions))
     SocketAuthority.clientEmitter(session.userId, 'user_session_closed', session.id)
+    PluginEventBus.emitIfEnabled('session.closed', { sessionId: session.id, userId: user.id, libraryItemId: session.libraryItemId })
     return this.removeSession(session.id)
   }
 

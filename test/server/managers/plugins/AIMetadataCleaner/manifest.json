@@ -1,0 +1,132 @@
+{
+  "name": "AIMetadataCleaner",
+  "version": "0.2.0",
+  "description": "AI-powered metadata quality auditing, normalization, duplicate detection, and enrichment using local Ollama models with optional speech-to-text verification",
+  "author": "ril3y",
+  "license": "MIT",
+  "homepage": "https://github.com/ril3y/audiobookshelf",
+  "minServerVersion": "2.33.0",
+  "dependencies": {
+    "@huggingface/transformers": "^3.4.1"
+  },
+  "models": [
+    {
+      "id": "whisper-tiny",
+      "name": "Whisper Tiny (English)",
+      "source": "onnx-community/whisper-tiny.en",
+      "type": "speech-to-text",
+      "size": "~60MB",
+      "default": true
+    },
+    {
+      "id": "whisper-base",
+      "name": "Whisper Base (Multilingual)",
+      "source": "onnx-community/whisper-base",
+      "type": "speech-to-text",
+      "size": "~140MB"
+    },
+    {
+      "id": "whisper-small",
+      "name": "Whisper Small (Multilingual)",
+      "source": "onnx-community/whisper-small",
+      "type": "speech-to-text",
+      "size": "~460MB"
+    }
+  ],
+  "configSchema": {
+    "ollamaUrl": { "type": "string", "label": "Ollama URL", "default": "http://localhost:11434" },
+    "ollamaModel": { "type": "string", "label": "Ollama Model", "default": "llama3.2" },
+    "enableAudit": { "type": "boolean", "label": "Enable Auto-Audit", "default": false },
+    "enableSpeechToText": { "type": "boolean", "label": "Enable Speech-to-Text", "default": false },
+    "sttModel": { "type": "select", "label": "STT Model", "options": "models:speech-to-text", "default": "whisper-tiny" },
+    "sttDuration": { "type": "number", "label": "Audio Sample Duration (seconds)", "default": 60, "min": 10, "max": 300 },
+    "batchSize": { "type": "number", "label": "Batch Size", "default": 50 }
+  },
+  "events": {
+    "subscribe": [
+      "item.added",
+      "item.updated",
+      "scan.completed",
+      "progress.finished"
+    ],
+    "preHooks": []
+  },
+  "scheduledTasks": [
+    {
+      "name": "nightlyAudit",
+      "cronExpression": "0 2 * * *",
+      "handler": "onNightlyAudit"
+    },
+    {
+      "name": "processQueue",
+      "cronExpression": "0 * * * *",
+      "handler": "onProcessQueue"
+    }
+  ],
+  "actions": [
+    {
+      "name": "auditItem",
+      "label": "Audit Metadata",
+      "context": "item",
+      "params": [
+        { "name": "libraryItemId", "label": "Library Item", "type": "libraryItemId", "required": true }
+      ]
+    },
+    {
+      "name": "findDuplicates",
+      "label": "Find Duplicates",
+      "context": "library",
+      "params": [
+        { "name": "libraryId", "label": "Library", "type": "libraryId", "required": true }
+      ]
+    },
+    {
+      "name": "auditLibrary",
+      "label": "Audit Entire Library",
+      "context": "library",
+      "params": [
+        { "name": "libraryId", "label": "Library", "type": "libraryId", "required": true }
+      ]
+    },
+    {
+      "name": "verifyBook",
+      "label": "Verify Book Identity",
+      "context": "item",
+      "params": [
+        { "name": "libraryItemId", "label": "Library Item", "type": "libraryItemId", "required": true }
+      ]
+    },
+    {
+      "name": "fullAudit",
+      "label": "Full Audit",
+      "context": "item",
+      "params": [
+        { "name": "libraryItemId", "label": "Library Item", "type": "libraryItemId", "required": true }
+      ]
+    }
+  ],
+  "extensions": [
+    {
+      "point": "item.details",
+      "label": "Audit",
+      "action": "fullAudit",
+      "icon": "fact_check",
+      "mediaTypes": ["book"]
+    }
+  ],
+  "defaultConfig": {
+    "ollamaUrl": "http://localhost:11434",
+    "ollamaModel": "llama3.2",
+    "autoFixConfidenceThreshold": 90,
+    "batchSize": 50,
+    "enableAudit": true,
+    "enableNormalization": true,
+    "enableDuplicateDetection": true,
+    "enableEnrichment": false,
+    "enableSpeechToText": false,
+    "sttModel": "whisper-tiny",
+    "sttDuration": 60,
+    "readarrUrl": "",
+    "readarrApiKey": ""
+  }
+}

@@ -1,6 +1,7 @@
 const { DataTypes, Model } = require('sequelize')
 const Logger = require('../Logger')
 const { isNullOrNaN } = require('../utils')
+const PluginEventBus = require('../managers/PluginEventBus')
 
 class MediaProgress extends Model {
   constructor(values, options) {
@@ -257,6 +258,11 @@ class MediaProgress extends Model {
 
         await this.reload()
       }
+    }
+
+    PluginEventBus.emitIfEnabled('progress.updated', { mediaProgressId: this.id, mediaItemId: this.mediaItemId, userId: this.userId, isFinished: this.isFinished, currentTime: this.currentTime, duration: this.duration })
+    if (this.isFinished) {
+      PluginEventBus.emitIfEnabled('progress.finished', { mediaProgressId: this.id, mediaItemId: this.mediaItemId, userId: this.userId })
     }
 
     return this

@@ -13,6 +13,8 @@
 
         <ui-btn v-if="userIsAdminOrUp && !isFile" :loading="rescanning" :disabled="isLibraryScanning" color="bg-bg" type="button" class="h-full" small @click.stop.prevent="rescan">{{ $strings.ButtonReScan }}</ui-btn>
 
+        <plugins-extension-point v-if="pluginsEnabled" name="item.details" :context="{ libraryItemId, mediaType }" class="ml-1" />
+
         <div class="grow" />
 
         <!-- desktop -->
@@ -81,6 +83,9 @@ export default {
     isLibraryScanning() {
       if (!this.libraryId) return null
       return !!this.$store.getters['tasks/getRunningLibraryScanTask'](this.libraryId)
+    },
+    pluginsEnabled() {
+      return this.$store.state.pluginsEnabled
     }
   },
   methods: {

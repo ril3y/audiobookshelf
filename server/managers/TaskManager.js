@@ -1,5 +1,6 @@
 const SocketAuthority = require('../SocketAuthority')
 const Task = require('../objects/Task')
+const PluginEventBus = require('./PluginEventBus')
 
 /**
  * @typedef TaskString
@@ -22,6 +23,7 @@ class TaskManager {
   addTask(task) {
     this.tasks.push(task)
     SocketAuthority.emitter('task_started', task.toJSON())
+    PluginEventBus.emitIfEnabled('task.started', { taskId: task.id, action: task.action })
   }
 
   /**
@@ -33,6 +35,7 @@ class TaskManager {
     if (this.tasks.some((t) => t.id === task.id)) {
       this.tasks = this.tasks.filter((t) => t.id !== task.id)
       SocketAuthority.emitter('task_finished', task.toJSON())
+      PluginEventBus.emitIfEnabled('task.finished', { taskId: task.id, action: task.action })
     }
   }
 

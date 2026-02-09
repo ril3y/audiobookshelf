@@ -100,7 +100,8 @@ class Auth {
       userDefaultLibraryId: user.getDefaultLibraryId(libraryIds),
       serverSettings: Database.serverSettings.toJSONForBrowser(),
       ereaderDevices: Database.emailSettings.getEReaderDevices(user),
-      Source: global.Source
+      Source: global.Source,
+      pluginsEnabled: !!global.AllowPlugins
     }
   }
 
