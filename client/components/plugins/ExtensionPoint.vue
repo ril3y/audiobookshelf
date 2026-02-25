@@ -350,12 +350,8 @@ export default {
         if (this.context.libraryItemId) data.libraryItemId = this.context.libraryItemId
         if (this.context.libraryId) data.libraryId = this.context.libraryId
 
-        console.log(`[ExtensionPoint] Running ${ext.pluginName}.${ext.action}`, data)
-
         const resp = await this.$axios.$post(`/api/plugins/${ext.pluginId}/action`, data)
         const result = resp.result || {}
-
-        console.log(`[ExtensionPoint] Result received:`, result)
 
         // Jump to final step
         this.currentStep = 3
@@ -377,17 +373,12 @@ export default {
         const hasSTTWarning = (result.data?.warnings || []).some((w) => w.toLowerCase().includes('speech-to-text failed'))
         if (sttError || hasSTTWarning) {
           this.failedSteps.add(1)
-          console.log(`[ExtensionPoint] STT failed:`, sttError || 'warning detected')
-        } else if (result.data?.verification?.sttEnabled) {
-          console.log(`[ExtensionPoint] STT ran, transcription length: ${result.data.verification.transcription?.length || 0}`)
         } else if (result.data?.verification && !result.data.verification.sttEnabled) {
           this.skippedSteps.add(1)
-          console.log(`[ExtensionPoint] STT disabled, step skipped`)
         }
 
         if (result.message) this.$toast.success(result.message)
       } catch (error) {
-        console.error('Plugin extension action failed', error)
         this.activeResult = {
           extensionLabel: ext.label,
           error: error.response?.data?.error || 'Action failed'
@@ -446,7 +437,6 @@ export default {
         this.applyMsg = { ok: true, message: 'Metadata updated successfully' }
         this.$toast.success('Metadata updated')
       } catch (error) {
-        console.error('Failed to apply metadata', error)
         this.applyMsg = { ok: false, message: error.response?.data?.error || 'Failed to apply' }
         this.$toast.error('Failed to apply metadata')
       }
