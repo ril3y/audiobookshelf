@@ -53,6 +53,8 @@ async function init(context) {
  * @param {Object} newConfig
  */
 async function onConfigSave(newConfig) {
+  // Update the pluginInstance config so subsequent reads see the new values
+  pluginInstance.config = newConfig
   ollamaClient = new OllamaClient(newConfig.ollamaUrl || 'http://localhost:11434', newConfig.ollamaModel || 'llama3.2')
   // Dispose STT pipeline so it reloads with potentially new model on next use
   if (stt) stt.dispose()
@@ -110,14 +112,59 @@ async function onAction(actionName, data) {
       return result
     }
 
+    case 'getModelStatus': {
+      const manifestPath = require('path').join(__dirname, 'manifest.json')
+      const manifest = JSON.parse(require('fs').readFileSync(manifestPath, 'utf8'))
+      const modelDefs = (manifest.models || []).filter((m) => m.type === 'speech-to-text')
+      const statuses = await stt.getModelStatus(modelDefs)
+      // Mark whisper-tiny as recommended (smallest, fastest, good for English)
+      return {
+        message: `${statuses.filter((m) => m.downloaded).length}/${statuses.length} models downloaded`,
+        data: statuses.map((m) => ({ ...m, recommended: m.id === 'whisper-tiny' }))
+      }
+    }
+
+    case 'downloadModel': {
+      if (!data.modelId) throw new Error('modelId is required')
+      const manifestPath = require('path').join(__dirname, 'manifest.json')
+      const manifest = JSON.parse(require('fs').readFileSync(manifestPath, 'utf8'))
+      const modelDef = (manifest.models || []).find((m) => m.id === data.modelId)
+      if (!modelDef) throw new Error(`Unknown model: ${data.modelId}`)
+      await stt.downloadModel(modelDef.source)
+      return { ok: true, message: `Model "${modelDef.name}" downloaded successfully` }
+    }
+
+    case 'verifySttModel': {
+      const config = pluginInstance.config || {}
+      const modelId = config.sttModel || 'whisper-tiny'
+      const manifestPath = require('path').join(__dirname, 'manifest.json')
+      const manifest = JSON.parse(require('fs').readFileSync(manifestPath, 'utf8'))
+      const modelDef = (manifest.models || []).find((m) => m.id === modelId)
+      if (!modelDef) {
+        return { ok: false, message: `Model "${modelId}" not found in manifest` }
+      }
+      const downloaded = await stt.isModelDownloaded(modelDef.source)
+      if (!downloaded) {
+        return { ok: false, message: `Model "${modelDef.name}" is not downloaded. Download it first from the Models section below.` }
+      }
+      try {
+        await stt.getPipeline(modelDef.source)
+        return { ok: true, message: `Model "${modelDef.name}" loaded successfully and ready to use` }
+      } catch (err) {
+        return { ok: false, message: `Model downloaded but failed to load: ${err.message}` }
+      }
+    }
+
     case 'fullAudit': {
       if (!data.libraryItemId) throw new Error('libraryItemId is required')
+      const warnings = []
       // Run static audit first
       let staticAudit = null
       try {
         staticAudit = await auditor.auditItem(data.libraryItemId)
       } catch (err) {
         Logger.error(`[AIMetadataCleaner] Static audit failed: ${err.message}`)
+        warnings.push(`Static audit failed: ${err.message}`)
       }
       // Run LLM verification
       let verification = null
@@ -125,6 +172,18 @@ async function onAction(actionName, data) {
         verification = await verifyBookIdentity(data.libraryItemId)
       } catch (err) {
         Logger.error(`[AIMetadataCleaner] LLM verification failed: ${err.message}`)
+        warnings.push(`LLM verification failed: ${err.message}`)
+      }
+      // Check if STT failed and surface the specific error
+      if (verification?.data?.sttError) {
+        const sttReason = verification.data.sttError.replace('[STT failed: ', '').replace(/\]$/, '')
+        warnings.push(`Speech-to-text failed: ${sttReason}`)
+        warnings.push('AI analysis was based on metadata and file info only')
+      } else {
+        const config = pluginInstance.config || {}
+        if (config.enableSpeechToText && !verification?.data?.confidence) {
+          warnings.push('Speech-to-text was enabled but no results were returned')
+        }
       }
       const messages = []
       if (staticAudit) messages.push(`Audit score: ${staticAudit.score}/100`)
@@ -134,6 +193,7 @@ async function onAction(actionName, data) {
         data: {
           staticAudit,
           verification: verification?.data || null,
+          warnings,
           libraryItemId: data.libraryItemId
         }
       }
@@ -174,7 +234,7 @@ async function verifyBookIdentity(libraryItemId) {
     subtitle: book.subtitle || '',
     authors: (book.authors || []).map((a) => a.name),
     narrators: book.narrators || [],
-    series: (book.series || []).map((s) => ({ name: s.name, sequence: s.bookSeries?.sequence || s.bookSeries?.id || '' })),
+    series: (book.series || []).map((s) => ({ name: s.name, sequence: s.bookSeries?.sequence || '' })),
     publishedYear: book.publishedYear || '',
     publisher: book.publisher || '',
     isbn: book.isbn || '',
@@ -222,7 +282,13 @@ async function verifyBookIdentity(libraryItemId) {
       const manifest = JSON.parse(require('fs').readFileSync(manifestPath, 'utf8'))
       const modelDef = (manifest.models || []).find((m) => m.id === (config.sttModel || 'whisper-tiny'))
       if (modelDef) {
-        transcription = await stt.transcribeFromBook(book, modelDef.source, config.sttDuration || 60)
+        // Build initial prompt from existing metadata to bias Whisper toward the expected content
+        const promptParts = ['This is an audiobook.']
+        if (existingMeta.title) promptParts.push(`The title is "${existingMeta.title}".`)
+        if (existingMeta.authors.length) promptParts.push(`Written by ${existingMeta.authors.join(' and ')}.`)
+        if (existingMeta.narrators.length) promptParts.push(`Narrated by ${existingMeta.narrators.join(' and ')}.`)
+        const initialPrompt = promptParts.join(' ')
+        transcription = await stt.transcribeFromBook(book, modelDef.source, config.sttDuration || 60, { initial_prompt: initialPrompt })
         Logger.info(`[AIMetadataCleaner] STT transcribed ${transcription.length} chars from "${existingMeta.title}"`)
       } else {
         Logger.warn(`[AIMetadataCleaner] STT model "${config.sttModel}" not found in manifest`)
@@ -234,17 +300,34 @@ async function verifyBookIdentity(libraryItemId) {
   }
 
   // Build the verification prompt
-  const prompt = `You are a metadata verification expert for audiobooks. Analyze the following data about an audiobook and determine if the metadata is correct. If anything is wrong or mismatched, provide the corrected metadata.
+  const transcriptionSection = transcription && !transcription.startsWith('[STT failed:')
+    ? `\nAUDIO TRANSCRIPTION (first ${config.sttDuration || 60} seconds of the audiobook):
+"${transcription}"
+Use this to verify the book title, author, and narrator match what is spoken.
+If the transcription is empty or just music/silence, ignore it — do NOT report it as an issue.`
+    : ''
 
-FOLDER STRUCTURE:
-- Parent folder: "${folderName}"
-- Item folder: "${itemFolder}"
-- Audio files: ${audioFileNames.length > 0 ? audioFileNames.slice(0, 5).join(', ') : 'unknown'}
+  const prompt = `You are verifying audiobook metadata accuracy. Your ONLY job is to check if the book's title, author, series, narrator, and other fields are FACTUALLY CORRECT for this specific audiobook.
 
-EMBEDDED AUDIO TAGS:
-${Object.entries(embeddedTags).filter(([, v]) => v).map(([k, v]) => `- ${k}: "${v}"`).join('\n') || '- No embedded tags available'}
+RULES:
+- Only flag REAL problems: wrong title, wrong author, wrong narrator, wrong series, wrong year, etc.
+- Do NOT critique embedded tag naming conventions (tagTitle, tagArtist, etc. are just field names)
+- Do NOT suggest removing valid subtitles, series info, or other supplementary data
+- Do NOT flag formatting opinions (comma spacing, date formats like "2025" are fine)
+- If metadata looks correct, set "isCorrect": true and leave "issues" empty
+- Keep suggestedMetadata identical to current values unless you have a FACTUAL correction
+- For narrators: the tagComposer field in embedded tags typically contains the narrator(s)
 
-CURRENT DATABASE METADATA:
+DATA TO VERIFY:
+
+Folder: "${itemFolder}"
+Parent folder: "${folderName}"
+Audio files: ${audioFileNames.length > 0 ? audioFileNames.slice(0, 5).join(', ') : 'unknown'}
+
+Embedded audio tags:
+${Object.entries(embeddedTags).filter(([, v]) => v).map(([k, v]) => `- ${k}: "${v}"`).join('\n') || '- None available'}
+
+Current metadata:
 - Title: "${existingMeta.title}"
 - Subtitle: "${existingMeta.subtitle}"
 - Authors: ${existingMeta.authors.join(', ') || 'none'}
@@ -252,28 +335,26 @@ CURRENT DATABASE METADATA:
 - Series: ${existingMeta.series.map((s) => `${s.name} #${s.sequence || '?'}`).join(', ') || 'none'}
 - Published Year: "${existingMeta.publishedYear}"
 - Publisher: "${existingMeta.publisher}"
-- ISBN: "${existingMeta.isbn}"
-- ASIN: "${existingMeta.asin}"
 - Language: "${existingMeta.language}"
 - Description excerpt: "${existingMeta.description}"
-${transcription ? `\nAUDIO TRANSCRIPTION (first 60 seconds):\n"${transcription}"` : ''}
+${transcriptionSection}
 
-Respond ONLY with valid JSON in this exact format:
+Respond ONLY with valid JSON:
 {
   "isCorrect": true/false,
   "confidence": 0-100,
-  "issues": ["list of issues found"],
+  "issues": ["only real factual problems"],
   "suggestedMetadata": {
-    "title": "corrected title or same if correct",
-    "subtitle": "corrected subtitle",
-    "authors": ["corrected author names"],
-    "narrators": ["corrected narrator names"],
-    "series": [{"name": "series name", "sequence": "number"}],
-    "publishedYear": "year",
-    "publisher": "publisher name",
-    "language": "language code"
+    "title": "same or corrected",
+    "subtitle": "same or corrected",
+    "authors": ["same or corrected"],
+    "narrators": ["same or corrected"],
+    "series": [{"name": "same or corrected", "sequence": "1 or empty string if unknown"}],
+    "publishedYear": "same or corrected",
+    "publisher": "same or corrected",
+    "language": "same or corrected"
   },
-  "explanation": "brief explanation of findings"
+  "explanation": "brief explanation — say 'Metadata looks correct' if no real issues found"
 }`
 
   Logger.info(`[AIMetadataCleaner] Verifying book identity for "${existingMeta.title}" (${libraryItemId})`)
@@ -283,15 +364,73 @@ Respond ONLY with valid JSON in this exact format:
   try {
     rawResponse = await ollamaClient.generate(prompt)
     Logger.debug(`[AIMetadataCleaner] Ollama raw response (${rawResponse.length} chars)`)
-    // Extract JSON from the response
+    Logger.debug(`[AIMetadataCleaner] Raw: ${rawResponse.substring(0, 500)}`)
+    // Extract JSON from the response - find balanced braces
     const jsonMatch = rawResponse.match(/\{[\s\S]*\}/)
     if (jsonMatch) {
-      // Sanitize control characters inside JSON string values
-      const sanitized = jsonMatch[0].replace(/[\x00-\x1F\x7F]/g, (ch) => {
-        if (ch === '\n' || ch === '\r' || ch === '\t') return ' '
-        return ''
-      })
-      analysis = JSON.parse(sanitized)
+      // Sanitize: replace unescaped control characters inside string values
+      // First replace literal \n sequences that are already escaped
+      let sanitized = jsonMatch[0]
+      // Replace actual newlines/tabs inside JSON strings with spaces
+      // Process character by character to respect string boundaries
+      let inString = false
+      let escaped = false
+      let result = ''
+      for (let i = 0; i < sanitized.length; i++) {
+        const ch = sanitized[i]
+        if (escaped) {
+          result += ch
+          escaped = false
+          continue
+        }
+        if (ch === '\\' && inString) {
+          escaped = true
+          result += ch
+          continue
+        }
+        if (ch === '"') {
+          inString = !inString
+          result += ch
+          continue
+        }
+        if (inString && (ch === '\n' || ch === '\r' || ch === '\t')) {
+          result += ' '
+          continue
+        }
+        if (inString && ch.charCodeAt(0) < 32) {
+          continue // strip other control chars inside strings
+        }
+        result += ch
+      }
+      try {
+        analysis = JSON.parse(result)
+      } catch (parseErr) {
+        // Attempt to repair truncated JSON by closing open braces/brackets
+        Logger.warn(`[AIMetadataCleaner] JSON parse failed, attempting repair: ${parseErr.message}`)
+        let repaired = result
+        let openBraces = 0
+        let openBrackets = 0
+        let inStr = false
+        let esc = false
+        for (let j = 0; j < repaired.length; j++) {
+          const c = repaired[j]
+          if (esc) { esc = false; continue }
+          if (c === '\\' && inStr) { esc = true; continue }
+          if (c === '"') { inStr = !inStr; continue }
+          if (!inStr) {
+            if (c === '{') openBraces++
+            else if (c === '}') openBraces--
+            else if (c === '[') openBrackets++
+            else if (c === ']') openBrackets--
+          }
+        }
+        // Close any trailing open string
+        if (inStr) repaired += '"'
+        while (openBrackets > 0) { repaired += ']'; openBrackets-- }
+        while (openBraces > 0) { repaired += '}'; openBraces-- }
+        analysis = JSON.parse(repaired)
+        Logger.info(`[AIMetadataCleaner] JSON repair succeeded`)
+      }
     } else {
       throw new Error('Ollama did not return valid JSON')
     }
@@ -299,7 +438,17 @@ Respond ONLY with valid JSON in this exact format:
     Logger.error(`[AIMetadataCleaner] Ollama verification failed: ${err.message}`)
     return {
       message: `Verification failed: ${err.message}`,
-      data: { existingMeta, folderName, itemFolder, embeddedTags, llmRawResponse: rawResponse || null }
+      data: {
+        libraryItemId,
+        currentMetadata: existingMeta,
+        embeddedTags,
+        folderInfo: { folderName, itemFolder, audioFileNames },
+        llmRawResponse: rawResponse || null,
+        sttError: transcription.startsWith('[STT failed:') ? transcription : null,
+        transcription: transcription && !transcription.startsWith('[STT failed:') ? transcription : null,
+        sttModelUsed: config.sttModel || 'whisper-tiny',
+        sttEnabled: !!config.enableSpeechToText
+      }
     }
   }
 
@@ -319,7 +468,11 @@ Respond ONLY with valid JSON in this exact format:
       explanation: analysis.explanation || '',
       embeddedTags,
       folderInfo: { folderName, itemFolder, audioFileNames },
-      llmRawResponse: rawResponse
+      llmRawResponse: rawResponse,
+      sttError: transcription.startsWith('[STT failed:') ? transcription : null,
+      transcription: transcription && !transcription.startsWith('[STT failed:') ? transcription : null,
+      sttModelUsed: config.sttModel || 'whisper-tiny',
+      sttEnabled: !!config.enableSpeechToText
     }
   }
 }

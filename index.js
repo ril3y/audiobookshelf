@@ -22,6 +22,7 @@ const isDev = process.env.NODE_ENV !== 'production'
 if (isDev || options['prod-with-dev-env']) {
   const devEnv = require('./dev').config
   if (devEnv.Port) process.env.PORT = devEnv.Port
+  if (devEnv.Host) process.env.HOST = devEnv.Host
   if (devEnv.ConfigPath) process.env.CONFIG_PATH = devEnv.ConfigPath
   if (devEnv.MetadataPath) process.env.METADATA_PATH = devEnv.MetadataPath
   if (devEnv.FFmpegPath) process.env.FFMPEG_PATH = devEnv.FFmpegPath

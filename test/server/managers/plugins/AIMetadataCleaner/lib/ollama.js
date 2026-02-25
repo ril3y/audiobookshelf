@@ -24,7 +24,8 @@ class OllamaClient {
       prompt,
       stream: false,
       options: {
-        temperature: options.temperature || 0.3
+        temperature: options.temperature || 0.3,
+        num_predict: options.num_predict || 1024
       }
     })
 

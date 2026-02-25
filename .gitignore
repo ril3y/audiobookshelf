@@ -1,6 +1,7 @@
 .env
 /dev.js
 **/node_modules/
+**/models/
 /config/
 /audiobooks/
 /audiobooks2/

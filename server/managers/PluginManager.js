@@ -19,6 +19,8 @@ class PluginManager {
     this.scheduledTasks = new Map()
     /** @type {Map<string, {root: string, data: string, cache: string, models: string}>} pluginId -> storage dirs */
     this.pluginDirs = new Map()
+    /** @type {Map<string, import('../models/Plugin')>} pluginId -> Sequelize plugin instance (same ref passed to plugins) */
+    this.pluginInstances = new Map()
   }
 
   /**
@@ -230,6 +232,7 @@ class PluginManager {
     this.loadedPlugins.set(pluginInstance.id, pluginModule)
     this.manifests.set(pluginInstance.id, manifest)
     this.pluginDirs.set(pluginInstance.id, dirs)
+    this.pluginInstances.set(pluginInstance.id, pluginInstance)
 
     // Set up scheduled tasks
     if (manifest.scheduledTasks && manifest.scheduledTasks.length > 0) {
@@ -401,9 +404,11 @@ class PluginManager {
    * @returns {Promise<Object|null>}
    */
   async updatePluginConfig(pluginId, config) {
-    const plugin = await Database.pluginModel.findByPk(pluginId)
+    // Use the same Sequelize instance the plugin holds so config updates are visible immediately
+    const plugin = this.pluginInstances.get(pluginId) || (await Database.pluginModel.findByPk(pluginId))
     if (!plugin) return null
     plugin.config = config
+    plugin.changed('config', true)
     await plugin.save()
 
     // Notify the loaded plugin of config change
@@ -530,6 +535,7 @@ class PluginManager {
     this.manifests.clear()
     this.scheduledTasks.clear()
     this.pluginDirs.clear()
+    this.pluginInstances.clear()
     Logger.info('[PluginManager] All plugins shut down')
   }
 }

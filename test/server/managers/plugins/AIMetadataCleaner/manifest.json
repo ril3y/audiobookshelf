@@ -15,8 +15,7 @@
       "name": "Whisper Tiny (English)",
       "source": "onnx-community/whisper-tiny.en",
       "type": "speech-to-text",
-      "size": "~60MB",
-      "default": true
+      "size": "~60MB"
     },
     {
       "id": "whisper-base",
@@ -31,6 +30,27 @@
       "source": "onnx-community/whisper-small",
       "type": "speech-to-text",
       "size": "~460MB"
+    },
+    {
+      "id": "whisper-large-v3-turbo",
+      "name": "Whisper Large v3 Turbo (Multilingual)",
+      "source": "onnx-community/whisper-large-v3-turbo",
+      "type": "speech-to-text",
+      "size": "~750MB"
+    },
+    {
+      "id": "moonshine-tiny",
+      "name": "Moonshine Tiny (English)",
+      "source": "onnx-community/moonshine-tiny-ONNX",
+      "type": "speech-to-text",
+      "size": "~60MB"
+    },
+    {
+      "id": "moonshine-base",
+      "name": "Moonshine Base (English)",
+      "source": "onnx-community/moonshine-base-ONNX",
+      "type": "speech-to-text",
+      "size": "~300MB"
     }
   ],
   "configSchema": {
@@ -102,6 +122,19 @@
       "context": "item",
       "params": [
         { "name": "libraryItemId", "label": "Library Item", "type": "libraryItemId", "required": true }
+      ]
+    },
+    {
+      "name": "getModelStatus",
+      "label": "Model Status",
+      "context": "plugin"
+    },
+    {
+      "name": "downloadModel",
+      "label": "Download Model",
+      "context": "plugin",
+      "params": [
+        { "name": "modelId", "type": "string", "required": true }
       ]
     }
   ],

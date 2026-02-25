@@ -51,9 +51,13 @@
           <h4 class="text-sm font-semibold text-gray-300 mb-2">Configuration</h4>
           <div class="space-y-3">
             <div v-for="(value, key) in plugin.config" :key="key" class="flex items-center gap-3">
-              <label class="text-sm text-gray-400 w-48">{{ formatConfigKey(key) }}</label>
+              <label class="text-sm text-gray-400 w-48">{{ configLabel(key) }}</label>
               <input v-if="typeof value === 'boolean'" type="checkbox" v-model="editConfig[key]" class="rounded" />
               <input v-else-if="typeof value === 'number'" type="number" v-model.number="editConfig[key]" class="bg-primary/50 border border-white/10 rounded px-2 py-1 text-sm w-48" />
+              <select v-else-if="configSchema[key] && configSchema[key].type === 'select' && configSchema[key].options === 'models:speech-to-text'" v-model="editConfig[key]" class="bg-primary/50 border border-white/10 rounded px-2 py-1 text-sm w-56">
+                <option v-if="!downloadedModels.length" value="" disabled>No models downloaded</option>
+                <option v-for="m in downloadedModels" :key="m.id" :value="m.id">{{ m.name }}</option>
+              </select>
               <input v-else type="text" v-model="editConfig[key]" class="bg-primary/50 border border-white/10 rounded px-2 py-1 text-sm w-full max-w-md" />
             </div>
             <div class="flex items-center gap-2">
@@ -61,14 +65,51 @@
               <ui-btn v-if="hasOllamaConfig" color="bg-primary" small @click="testOllama" :loading="testingOllama">Test Ollama Connection</ui-btn>
               <span v-if="ollamaTestResult" class="text-xs" :class="ollamaTestResult.ok ? 'text-green-400' : 'text-red-400'">{{ ollamaTestResult.message }}</span>
             </div>
+            <div v-if="hasSttConfig" class="flex items-center gap-2">
+              <ui-btn color="bg-primary" small @click="testSttModel" :loading="testingStt">Verify STT Model</ui-btn>
+              <span v-if="sttTestResult" class="text-xs" :class="sttTestResult.ok ? 'text-green-400' : 'text-red-400'">{{ sttTestResult.message }}</span>
+            </div>
           </div>
         </div>
 
+        <!-- Models -->
+        <div v-if="models.length" class="mb-6">
+          <h4 class="text-sm font-semibold text-gray-300 mb-2">Models</h4>
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-gray-500 text-xs border-b border-white/5">
+                <th class="pb-1">Model</th>
+                <th class="pb-1">Size</th>
+                <th class="pb-1">Status</th>
+                <th class="pb-1"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="model in models" :key="model.id" class="border-b border-white/5">
+                <td class="py-2 text-gray-300">
+                  {{ model.name }}
+                  <span v-if="model.recommended" class="text-xs text-green-400 ml-1">(recommended)</span>
+                </td>
+                <td class="py-2 text-gray-500">{{ model.size }}</td>
+                <td class="py-2">
+                  <span v-if="model.downloaded" class="text-green-400 text-xs">Downloaded</span>
+                  <span v-else class="text-gray-500 text-xs">Not downloaded</span>
+                </td>
+                <td class="py-2 text-right">
+                  <ui-btn v-if="!model.downloaded" color="bg-primary" small @click="downloadModel(model)" :loading="downloadingModel === model.id">
+                    Download
+                  </ui-btn>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
         <!-- Plugin Actions -->
-        <div v-if="plugin.manifest && plugin.manifest.actions && plugin.manifest.actions.length" class="mb-6">
+        <div v-if="plugin.manifest && visibleActions.length" class="mb-6">
           <h4 class="text-sm font-semibold text-gray-300 mb-2">Actions</h4>
           <div class="space-y-3">
-            <div v-for="action in plugin.manifest.actions" :key="action.name" class="flex items-end gap-2 flex-wrap">
+            <div v-for="action in visibleActions" :key="action.name" class="flex items-end gap-2 flex-wrap">
               <template v-if="action.params && action.params.length">
                 <div v-for="param in action.params" :key="param.name" class="flex flex-col">
                   <label class="text-xs text-gray-500 mb-0.5">{{ param.label || param.name }}</label>
@@ -129,7 +170,11 @@ export default {
       itemSearchQuery: {},
       itemSearchResults: {},
       selectedItemNames: {},
-      itemSearchTimeout: null
+      itemSearchTimeout: null,
+      models: [],
+      downloadingModel: null,
+      testingStt: false,
+      sttTestResult: null
     }
   },
   computed: {
@@ -143,10 +188,24 @@ export default {
     },
     hasOllamaConfig() {
       return this.plugin?.config && ('ollamaUrl' in this.plugin.config)
+    },
+    hasSttConfig() {
+      return this.plugin?.config && ('enableSpeechToText' in this.plugin.config)
+    },
+    configSchema() {
+      return this.plugin?.manifest?.configSchema || {}
+    },
+    downloadedModels() {
+      return this.models.filter((m) => m.downloaded)
+    },
+    visibleActions() {
+      if (!this.plugin?.manifest?.actions) return []
+      const hidden = ['getModelStatus', 'downloadModel', 'verifySttModel']
+      return this.plugin.manifest.actions.filter((a) => !hidden.includes(a.name))
     }
   },
   mounted() {
-    this.loadPlugin()
+    this.loadPlugin().then(() => this.loadModels())
     this.loadLibraries()
   },
   methods: {
@@ -228,6 +287,17 @@ export default {
       }
       this.testingOllama = false
     },
+    async testSttModel() {
+      this.testingStt = true
+      this.sttTestResult = null
+      try {
+        const result = await this.$axios.$post(`/api/plugins/${this.plugin.id}/action`, { actionName: 'verifySttModel' })
+        this.sttTestResult = result.result
+      } catch (error) {
+        this.sttTestResult = { ok: false, message: error.response?.data?.error || 'Verification failed' }
+      }
+      this.testingStt = false
+    },
     searchItems(paramKey) {
       clearTimeout(this.itemSearchTimeout)
       const query = this.itemSearchQuery[paramKey]
@@ -277,6 +347,30 @@ export default {
       setTimeout(() => {
         this.$set(this.itemSearchResults, paramKey, [])
       }, 200)
+    },
+    async loadModels() {
+      if (!this.plugin) return
+      try {
+        const result = await this.$axios.$post(`/api/plugins/${this.plugin.id}/action`, { actionName: 'getModelStatus' })
+        this.models = result.result?.data || []
+      } catch (error) {
+        console.error('Failed to load models', error)
+      }
+    },
+    async downloadModel(model) {
+      this.downloadingModel = model.id
+      try {
+        await this.$axios.$post(`/api/plugins/${this.plugin.id}/action`, { actionName: 'downloadModel', modelId: model.id })
+        this.$toast.success(`Model "${model.name}" downloaded`)
+        await this.loadModels()
+      } catch (error) {
+        console.error('Failed to download model', error)
+        this.$toast.error(error.response?.data?.error || 'Download failed')
+      }
+      this.downloadingModel = null
+    },
+    configLabel(key) {
+      return this.configSchema[key]?.label || this.formatConfigKey(key)
     },
     formatConfigKey(key) {
       return key.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase())
