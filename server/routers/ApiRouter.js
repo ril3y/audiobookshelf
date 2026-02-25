@@ -11,6 +11,7 @@ const date = require('../libs/dateAndTime')
 
 const CacheManager = require('../managers/CacheManager')
 const RssFeedManager = require('../managers/RssFeedManager')
+const PluginEventBus = require('../managers/PluginEventBus')
 
 const LibraryController = require('../controllers/LibraryController')
 const UserController = require('../controllers/UserController')
@@ -35,6 +36,7 @@ const MiscController = require('../controllers/MiscController')
 const ShareController = require('../controllers/ShareController')
 const StatsController = require('../controllers/StatsController')
 const ApiKeyController = require('../controllers/ApiKeyController')
+const PluginController = require('../controllers/PluginController')
 
 class ApiRouter {
   constructor(Server) {
@@ -55,6 +57,8 @@ class ApiRouter {
     /** @type {import('../managers/EmailManager')} */
     this.emailManager = Server.emailManager
     this.apiCacheManager = Server.apiCacheManager
+    /** @type {import('../managers/PluginManager')} */
+    this.pluginManager = Server.pluginManager
 
     this.router = express()
     this.router.disable('x-powered-by')
@@ -336,6 +340,20 @@ class ApiRouter {
     this.router.delete('/api-keys/:id', ApiKeyController.middleware.bind(this), ApiKeyController.delete.bind(this))
 
     //
+    // Plugin Routes (Admin and up, requires ALLOW_PLUGINS)
+    //
+    this.router.use('/plugins', (req, res, next) => {
+      req.pluginManager = this.pluginManager
+      next()
+    })
+    this.router.get('/plugins', PluginController.middleware.bind(this), PluginController.getAll.bind(this))
+    this.router.get('/plugins/:id', PluginController.middleware.bind(this), PluginController.getOne.bind(this))
+    this.router.patch('/plugins/:id/config', PluginController.middleware.bind(this), PluginController.updateConfig.bind(this))
+    this.router.patch('/plugins/:id/enable', PluginController.middleware.bind(this), PluginController.setEnabled.bind(this))
+    this.router.get('/plugins/:id/models', PluginController.middleware.bind(this), PluginController.getModels.bind(this))
+    this.router.post('/plugins/:id/action', PluginController.middleware.bind(this), PluginController.executeAction.bind(this))
+
+    //
     // Misc Routes
     //
     this.router.post('/upload', MiscController.handleUpload.bind(this))
@@ -397,6 +415,7 @@ class ApiRouter {
     SocketAuthority.emitter('item_removed', {
       id: libraryItemId
     })
+    PluginEventBus.emitIfEnabled('item.removed', { libraryItemId })
   }
 
   /**
@@ -444,6 +463,7 @@ class ApiRouter {
         // Remove series from library filter data
         Database.removeSeriesFromFilterData(libraryId, id)
         SocketAuthority.emitter('series_removed', { id: id, libraryId: libraryId })
+        PluginEventBus.emitIfEnabled('series.removed', { seriesId: id, libraryId })
       })
       // Close rss feeds - remove from db and emit socket event
       if (seriesToRemove.length) {
@@ -507,6 +527,7 @@ class ApiRouter {
         Database.removeAuthorFromFilterData(libraryId, id)
         // TODO: Clients were expecting full author in payload but its unnecessary
         SocketAuthority.emitter('author_removed', { id, libraryId })
+        PluginEventBus.emitIfEnabled('author.removed', { authorId: id, libraryId })
         Logger.info(`[ApiRouter] Removed author "${name}" with no books`)
       })
     } catch (error) {

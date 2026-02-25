@@ -14,6 +14,7 @@ const naturalSort = createNewSortInstance({
   comparer: new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare
 })
 
+const PluginEventBus = require('../managers/PluginEventBus')
 const LibraryScanner = require('../scanner/LibraryScanner')
 const Scanner = require('../scanner/Scanner')
 const Database = require('../Database')
@@ -169,6 +170,7 @@ class LibraryController {
       return user.checkCanAccessLibrary?.(library.id)
     }
     SocketAuthority.emitter('library_added', library.toOldJSON(), userFilter)
+    PluginEventBus.emitIfEnabled('library.added', { libraryId: library.id, libraryName: library.name })
 
     // Add library watcher
     Watcher.addLibrary(library)
@@ -509,6 +511,7 @@ class LibraryController {
         return user.checkCanAccessLibrary?.(req.library.id)
       }
       SocketAuthority.emitter('library_updated', req.library.toOldJSON(), userFilter)
+      PluginEventBus.emitIfEnabled('library.updated', { libraryId: req.library.id, libraryName: req.library.name })
 
       await Database.resetLibraryIssuesFilterData(req.library.id)
     }
@@ -586,6 +589,7 @@ class LibraryController {
     await Database.libraryModel.resetDisplayOrder()
 
     SocketAuthority.emitter('library_removed', libraryJson)
+    PluginEventBus.emitIfEnabled('library.removed', { libraryId: libraryJson.id, libraryName: libraryJson.name })
 
     // Remove library filter data
     if (Database.libraryFilterData[req.library.id]) {

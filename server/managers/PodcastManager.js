@@ -5,6 +5,7 @@ const Database = require('../Database')
 const Watcher = require('../Watcher')
 
 const fs = require('../libs/fsExtra')
+const PluginEventBus = require('./PluginEventBus')
 
 const { getPodcastFeed } = require('../utils/podcastUtils')
 const { removeFile, downloadFile, sanitizeFilename, filePathToPOSIX, getFileTimestampsWithIno } = require('../utils/fileUtils')
@@ -83,6 +84,7 @@ class PodcastManager {
       }
       this.downloadQueue.push(podcastEpisodeDownload)
       SocketAuthority.emitter('episode_download_queued', podcastEpisodeDownload.toJSONForClient())
+      PluginEventBus.emitIfEnabled('podcast.episode_download_queued', { libraryItemId: podcastEpisodeDownload.libraryItemId, episodeId: podcastEpisodeDownload.id })
       return
     }
 
@@ -102,6 +104,7 @@ class PodcastManager {
     const task = TaskManager.createAndAddTask('download-podcast-episode', taskTitleString, taskDescriptionString, false, taskData)
 
     SocketAuthority.emitter('episode_download_started', podcastEpisodeDownload.toJSONForClient())
+    PluginEventBus.emitIfEnabled('podcast.episode_download_started', { libraryItemId: podcastEpisodeDownload.libraryItemId, episodeId: podcastEpisodeDownload.id })
     this.currentDownload = podcastEpisodeDownload
 
     // If this file already exists then append a uuid to the filename
@@ -175,6 +178,7 @@ class PodcastManager {
     TaskManager.taskFinished(task)
 
     SocketAuthority.emitter('episode_download_finished', this.currentDownload.toJSONForClient())
+    PluginEventBus.emitIfEnabled('podcast.episode_download_finished', { libraryItemId: this.currentDownload.libraryItemId, episodeId: this.currentDownload.id })
 
     Watcher.removeIgnoreDir(this.currentDownload.libraryItem.path)
 

@@ -5,6 +5,7 @@ const SocketAuthority = require('../SocketAuthority')
 const Database = require('../Database')
 
 const { toNumber } = require('../utils/index')
+const PluginEventBus = require('../managers/PluginEventBus')
 
 /**
  * @typedef RequestUserObject
@@ -185,6 +186,7 @@ class UserController {
     const user = await Database.userModel.create(newUser)
     if (user) {
       SocketAuthority.adminEmitter('user_added', user.toOldJSONForBrowser())
+      PluginEventBus.emitIfEnabled('user.added', { userId: user.id, username: user.username })
       res.json({
         user: user.toOldJSONForBrowser()
       })
@@ -401,6 +403,7 @@ class UserController {
     const userJson = user.toOldJSONForBrowser()
     await user.destroy()
     SocketAuthority.adminEmitter('user_removed', userJson)
+    PluginEventBus.emitIfEnabled('user.removed', { userId: user.id, username: user.username })
     res.json({
       success: true
     })

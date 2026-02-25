@@ -10,6 +10,7 @@ const scanUtils = require('../utils/scandir')
 const { LogLevel, ScanResult } = require('../utils/constants')
 const libraryFilters = require('../utils/queries/libraryFilters')
 const TaskManager = require('../managers/TaskManager')
+const PluginEventBus = require('../managers/PluginEventBus')
 const LibraryItemScanner = require('./LibraryItemScanner')
 const LibraryScan = require('./LibraryScan')
 const LibraryItemScanData = require('./LibraryItemScanData')
@@ -84,6 +85,7 @@ class LibraryScanner {
     const task = TaskManager.createAndAddTask('library-scan', taskTitleString, null, true, taskData)
 
     Logger.info(`[LibraryScanner] Starting${forceRescan ? ' (forced)' : ''} library scan ${libraryScan.id} for ${libraryScan.libraryName}`)
+    PluginEventBus.emitIfEnabled('scan.started', { libraryId: library.id, libraryName: library.name })
 
     try {
       const canceled = await this.scanLibrary(libraryScan, forceRescan)
@@ -130,6 +132,7 @@ class LibraryScanner {
     this.librariesScanning = this.librariesScanning.filter((lid) => lid !== library.id)
 
     TaskManager.taskFinished(task)
+    PluginEventBus.emitIfEnabled('scan.completed', { libraryId: library.id, libraryName: library.name, scanResults: libraryScan.scanResults })
 
     libraryScan.saveLog()
   }
@@ -633,6 +636,7 @@ class LibraryScanner {
       const newLibraryItem = await LibraryItemScanner.scanPotentialNewLibraryItem(fullPath, library, folder, isSingleMediaItem)
       if (newLibraryItem) {
         SocketAuthority.libraryItemEmitter('item_added', newLibraryItem)
+        PluginEventBus.emitIfEnabled('item.added', { libraryItemId: newLibraryItem.id, libraryId: library.id })
       }
       itemGroupingResults[itemDir] = newLibraryItem ? ScanResult.ADDED : ScanResult.NOTHING
     }

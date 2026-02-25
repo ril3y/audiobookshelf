@@ -38,6 +38,7 @@ const CronManager = require('./managers/CronManager')
 const ApiCacheManager = require('./managers/ApiCacheManager')
 const BinaryManager = require('./managers/BinaryManager')
 const ShareManager = require('./managers/ShareManager')
+const PluginManager = require('./managers/PluginManager')
 const LibraryScanner = require('./scanner/LibraryScanner')
 
 //Import the main Passport and Express-Session library
@@ -56,6 +57,8 @@ class Server {
     global.RouterBasePath = ROUTER_BASE_PATH
     global.XAccel = process.env.USE_X_ACCEL
     global.AllowCors = process.env.ALLOW_CORS === '1'
+    global.AllowPlugins = process.env.ALLOW_PLUGINS === '1'
+    global.DevPluginsPath = process.env.DEV_PLUGINS_PATH || null
 
     if (process.env.EXP_PROXY_SUPPORT === '1') {
       // https://github.com/advplyr/audiobookshelf/pull/3754
@@ -108,6 +111,7 @@ class Server {
     this.cronManager = new CronManager(this.podcastManager, this.playbackSessionManager)
     this.apiCacheManager = new ApiCacheManager()
     this.binaryManager = new BinaryManager()
+    this.pluginManager = new PluginManager()
 
     // Routers
     this.apiRouter = new ApiRouter(this)
@@ -172,6 +176,9 @@ class Server {
     const libraries = await Database.libraryModel.getAllWithFolders()
     await this.cronManager.init(libraries)
     this.apiCacheManager.init()
+
+    // Initialize plugin system (gated by ALLOW_PLUGINS env var)
+    await this.pluginManager.init(this.podcastManager)
 
     if (Database.serverSettings.scannerDisableWatcher) {
       Logger.info(`[Server] Watcher is disabled`)
@@ -393,6 +400,8 @@ class Server {
         '/library/:library/podcast/download-queue',
         '/config/users/:id',
         '/config/users/:id/sessions',
+        '/config/plugins',
+        '/config/plugins/:id',
         '/config/item-metadata-utils/:id',
         '/collection/:id',
         '/playlist/:id',
@@ -503,6 +512,7 @@ class Server {
    */
   async stop() {
     Logger.info('=== Stopping Server ===')
+    await this.pluginManager.shutdown()
     Watcher.close()
     Logger.info('[Server] Watcher Closed')
     await SocketAuthority.close()

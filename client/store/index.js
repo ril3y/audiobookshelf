@@ -20,6 +20,7 @@ export const state = () => ({
   ereaderKeepProgress: false,
   ereaderFileId: null,
   selectedLibraryItem: null,
+  pluginsEnabled: false,
   developerMode: false,
   processingBatch: false,
   previousPath: '/',
@@ -151,6 +152,9 @@ export const mutations = {
   },
   setVersionData(state, versionData) {
     state.versionData = versionData
+  },
+  setPluginsEnabled(state, val) {
+    state.pluginsEnabled = val
   },
   setServerSettings(state, settings) {
     if (!settings) return
